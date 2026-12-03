@@ -1,29 +1,28 @@
+from dataclasses import replace
+
 import torch
 
-from lewm.smoke import (
-    ACTION_DIM,
-    HISTORY_SIZE,
-    IMAGE_SIZE,
-    NUM_PREDS,
-    make_fake_batches,
-    run_smoke,
-    shuffle_actions,
-)
+from lewm.config import load_config
+from lewm.smoke import ACTION_DIM, make_fake_batches, run_smoke, shuffle_actions
+
+IMAGE_SIZE = 28
+NUM_FRAMES = 4
+
 
 def test_fake_batches_have_the_expected_shapes_and_are_reproducible():
-    first = make_fake_batches(num_batches=2, batch_size=3, seed=7)
-    again = make_fake_batches(num_batches=2, batch_size=3, seed=7)
-    other = make_fake_batches(num_batches=2, batch_size=3, seed=8)
+    first = make_fake_batches(2, 3, seed=7, image_size=IMAGE_SIZE, num_frames=NUM_FRAMES)
+    again = make_fake_batches(2, 3, seed=7, image_size=IMAGE_SIZE, num_frames=NUM_FRAMES)
+    other = make_fake_batches(2, 3, seed=8, image_size=IMAGE_SIZE, num_frames=NUM_FRAMES)
 
-    frames = HISTORY_SIZE + NUM_PREDS
     assert len(first) == 2
-    assert first[0]["pixels"].shape == (3, frames, 3, IMAGE_SIZE, IMAGE_SIZE)
-    assert first[0]["action"].shape == (3, frames, ACTION_DIM)
+    assert first[0]["pixels"].shape == (3, NUM_FRAMES, 3, IMAGE_SIZE, IMAGE_SIZE)
+    assert first[0]["action"].shape == (3, NUM_FRAMES, ACTION_DIM)
     assert torch.equal(first[0]["pixels"], again[0]["pixels"])
     assert not torch.equal(first[0]["pixels"], other[0]["pixels"])
 
+
 def test_fake_frames_show_a_square_that_moves_with_the_action():
-    batch = make_fake_batches(num_batches=1, batch_size=4, seed=0)[0]
+    batch = make_fake_batches(1, 4, seed=0, image_size=IMAGE_SIZE, num_frames=NUM_FRAMES)[0]
     pixels, action = batch["pixels"], batch["action"]
 
     assert set(pixels.unique().tolist()) <= {0.0, 1.0}
@@ -44,7 +43,7 @@ def test_fake_frames_show_a_square_that_moves_with_the_action():
 
 
 def test_shuffle_actions_changes_only_the_actions():
-    batches = make_fake_batches(num_batches=1, batch_size=4, seed=0)
+    batches = make_fake_batches(1, 4, seed=0, image_size=IMAGE_SIZE, num_frames=NUM_FRAMES)
     shuffled = shuffle_actions(batches)
 
     assert torch.equal(shuffled[0]["pixels"], batches[0]["pixels"])
@@ -52,7 +51,14 @@ def test_shuffle_actions_changes_only_the_actions():
 
 
 def test_smoke_run_learns_without_collapsing(tmp_path):
-    results = run_smoke(tmp_path, device="cpu", precision="32", num_epochs=3)
+    config = load_config("configs/smoke.yaml")
+    config = replace(
+        config,
+        training=replace(config.training, num_epochs=3),
+        output_dir=str(tmp_path),
+    )
+
+    results = run_smoke(config)
 
     # the loss goes down
     assert results["last_loss"] < 0.7 * results["first_loss"]
