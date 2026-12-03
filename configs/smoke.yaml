@@ -1,14 +1,15 @@
-# Our own debugging config: tiny sizes so tests and dry runs are fast. Not from the reference.
-seed: 42
+# Our own debugging config for lewm.smoke (a toy world of a moving square): tiny sizes,
+# fast on CPU. Not from the reference.
+seed: 0
 
 model:
-  image_size: 56
+  image_size: 28
   patch_size: 14
   embed_dim: 48
   encoder_depth: 2
   encoder_heads: 3
   encoder_mlp_dim: 96
-  action_smoothed_dim: 10
+  action_smoothed_dim: 2
   action_mlp_scale: 4
   predictor_depth: 2
   predictor_heads: 2
@@ -20,15 +21,15 @@ model:
 
 data:
   frameskip: 1
-  history_size: 2
+  history_size: 3
   num_preds: 1
   train_split: 0.9
 
 training:
-  batch_size: 4
-  num_epochs: 2
+  batch_size: 32
+  num_epochs: 5
   learning_rate: 0.001
-  weight_decay: 0.05
+  weight_decay: 0.001
   gradient_clip_val: 1.0
   precision: "32"
   device: cpu
@@ -36,7 +37,7 @@ training:
 loss:
   sigreg_weight: 0.09
   sigreg_knots: 17
-  sigreg_num_projections: 32
+  sigreg_num_projections: 64
 
 loader:
   num_workers: 0
