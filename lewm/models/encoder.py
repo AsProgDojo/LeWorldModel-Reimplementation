@@ -1,6 +1,6 @@
-import math
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 class PatchEmbedding(nn.Module):
     def __init__(self, image_size: int, patch_size: int, in_channels: int, hidden_size: int):
@@ -13,7 +13,7 @@ class PatchEmbedding(nn.Module):
     def forward(self, pixels: torch.Tensor) -> torch.Tensor:
         # pixels: [B, C, H, W]
         x = self.projection(pixels)             # [B, D, H/P, W/P]
-        return x.flatten(2).transpose(1, 2)     # [B, N, D] patchesin row-major order
+        return x.flatten(2).transpose(1, 2)     # [B, N, D] patches in row-major order
 
 
 class MultiHeadSelfAttention(nn.Module):
@@ -26,7 +26,7 @@ class MultiHeadSelfAttention(nn.Module):
         self.key = nn.Linear(hidden_size, hidden_size)
         self.value = nn.Linear(hidden_size, hidden_size)
         self.out = nn.Linear(hidden_size, hidden_size)
-        self.attn_dropout = nn.Dropout(dropout)
+        self.attention_dropout = dropout
         self.out_dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -36,14 +36,17 @@ class MultiHeadSelfAttention(nn.Module):
         k = self.key(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         v = self.value(x).view(B, N, self.num_heads, self.head_dim).transpose(1, 2)
 
-        scores = q @ k.transpose(-2, -1) / math.sqrt(self.head_dim)  # [B, H, N, N]
-        weights = self.attn_dropout(scores.softmax(dim=-1))
-        out = weights @ v                                            # [B, H, N, dh]
+        # softmax(q @ k^T / sqrt(dh)) @ v, not causal. The built-in computes it
+        # without keeping the [B, H, N, N] weights in memory; it is also what
+        # the Hugging Face ViT of the original uses by default ("sdpa").
+        out = F.scaled_dot_product_attention(
+            q, k, v, dropout_p=self.attention_dropout if self.training else 0.0
+        )                                                            # [B, H, N, dh]
 
         out = out.transpose(1, 2).reshape(B, N, D)                   # merge heads
         return self.out_dropout(self.out(out))
 
-    
+
 class TransformerBlock(nn.Module):
     def __init__(
         self,
