@@ -6,6 +6,7 @@ from torch.utils.data import DataLoader, Dataset, random_split
 from lewm.config import Config
 from lewm.dataset import HDF5WindowDataset
 from lewm.preprocessing import ZScoreNormalizer, build_zscore_normalizer, preprocess_pixels
+from lewm.sampling import ResumableRandomSampler
 
 
 class SampleTransform:
@@ -53,7 +54,8 @@ def build_loaders(config: Config, dataset: Dataset) -> tuple[DataLoader, DataLoa
     """
     Split and loaders as in the original's train.py: a random split of the
     windows (not of the episodes), and one generator, seeded with config.seed,
-    that first draws the split and then shuffles the training set.
+    that first draws the split and then shuffles the training set. The
+    training sampler can skip finished epochs, for resuming.
     """
     generator = torch.Generator().manual_seed(config.seed)
     train_split = config.data.train_split
@@ -61,15 +63,21 @@ def build_loaders(config: Config, dataset: Dataset) -> tuple[DataLoader, DataLoa
         dataset, [train_split, 1 - train_split], generator=generator
     )
 
+    loader = config.loader
     settings = {
         "batch_size": config.training.batch_size,
-        "num_workers": config.loader.num_workers,
-        "persistent_workers": config.loader.persistent_workers,
-        "prefetch_factor": config.loader.prefetch_factor,
-        "pin_memory": config.loader.pin_memory,
+        "num_workers": loader.num_workers,
+        "persistent_workers": loader.persistent_workers,
+        "prefetch_factor": loader.prefetch_factor,
+        "pin_memory": loader.pin_memory,
     }
+    sampler = ResumableRandomSampler(
+        train_set,
+        generator,
+        seed_every_epoch=not (loader.persistent_workers and loader.num_workers > 0),
+    )
     train_loader = DataLoader(
-        train_set, **settings, shuffle=True, drop_last=True, generator=generator
+        train_set, **settings, sampler=sampler, drop_last=True, generator=generator
     )
     val_loader = DataLoader(val_set, **settings, shuffle=False, drop_last=False)
     return train_loader, val_loader

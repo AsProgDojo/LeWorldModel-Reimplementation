@@ -15,6 +15,8 @@ from lewm.checkpoint import (
 from lewm.engine import train_epoch, validate
 from lewm.losses.sigreg import SIGReg
 from lewm.models.jepa import JEPA
+from lewm.sampling import skip_completed_epochs
+
 
 def fit(
         model: JEPA,
@@ -58,6 +60,8 @@ def fit(
         start_epoch, global_step = load_training_state(
             checkpoint, model, optimizer, scheduler
         )
+        # continue the training order where it stopped
+        skip_completed_epochs(train_loader, start_epoch)
     else:
         start_epoch, global_step = 0, 0
         if sanity_val_batches > 0:
@@ -66,7 +70,6 @@ def fit(
                 model, sigreg, val_loader, history_size, num_preds,
                 sigreg_weight, precision, device, max_batches=sanity_val_batches,
             )
-
 
     def log_step(losses: dict[str, float], learning_rate: float) -> None:
         nonlocal global_step
@@ -103,5 +106,3 @@ def fit(
         )
 
     return validation_history
-
-
